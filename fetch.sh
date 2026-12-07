@@ -23,6 +23,34 @@ if [ ! -d xpm-3.4k ]; then
 	done
 	mkdir x && tar xzf xpm-3.4k.tar.gz -C x && mv x/* xpm-3.4k && rmdir x
 fi
+# the BSD games: Debian's bsdgames 2.17 (the orig tarball and Debian's patches),
+# our patch, then configured and built natively once: that gives the generated
+# sources and data files, and `make install` stages the data in hostinst/
+# the word list for hangman and boggle: Debian's wamerican (SCOWL)
+if [ ! -f dl-words/x/usr/share/dict/american-english ]; then
+	mkdir -p dl-words/x
+	curl -sfL -m 120 -o dl-words/wamerican_2020.12.07-4_all.deb https://deb.debian.org/debian/pool/main/s/scowl/wamerican_2020.12.07-4_all.deb
+	echo '3b66a8174e8577767aec4c08b8742a2a7551f3a938da351d9aaef13ff0587f1e  dl-words/wamerican_2020.12.07-4_all.deb' | sha256sum -c --quiet
+	(cd dl-words/x && ar x ../wamerican_2020.12.07-4_all.deb && tar xf data.tar.*)
+fi
+if [ ! -f bsdgames/hostinst/opt/bsdgames/share/monop-cards.pck ]; then
+	D=https://deb.debian.org/debian/pool/main/b/bsdgames
+	mkdir -p dl-bsdgames
+	for f in bsdgames_2.17.orig.tar.gz bsdgames_2.17-35.debian.tar.xz; do
+		[ -f dl-bsdgames/$f ] || curl -sfL -m 120 -o dl-bsdgames/$f $D/$f
+	done
+	(cd dl-bsdgames && sha256sum -c --quiet) <<'SUMS'
+066f924aef6c1c5ea946f588e36f303021f5dfc093944738f025d8edbc6fff60  bsdgames_2.17.orig.tar.gz
+80be130b0a12b69e53f6dbc15b0dad7ffc4ffd2e7e2944aecd7f35bd64899c54  bsdgames_2.17-35.debian.tar.xz
+SUMS
+	rm -rf bsdgames; mkdir bsdgames
+	tar xzf dl-bsdgames/bsdgames_2.17.orig.tar.gz -C bsdgames --strip-components=1
+	tar xJf dl-bsdgames/bsdgames_2.17-35.debian.tar.xz -C bsdgames
+	(cd bsdgames && while read p; do case "$p" in ''|\#*) continue;; esac; patch -s -p1 < debian/patches/$p; done < debian/patches/series
+	 patch -s -p1 < "$here/bsdgames/bsdgames-asv.patch"
+	 cp "$here/bsdgames/config.params" . && ./configure && make -j"$(nproc)" && make install) > bsdgames-host-build.log 2>&1 ||
+		{ echo "bsdgames host build failed: see upstream/bsdgames-host-build.log"; exit 1; }
+fi
 if [ ! -f nethack/dat/nhdat ]; then
 	(cd nethack/sys/unix && sh setup.sh hints/linux.501)
 	(cd nethack && make -j"$(nproc)" WANT_WIN_TTY=1 WANT_WIN_X11=1 all && make nhtiles.bmp) > nethack-host-build.log 2>&1 ||

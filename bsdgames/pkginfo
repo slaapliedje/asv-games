@@ -1,0 +1,6 @@
+PKG=BSDGAMES
+NAME=The BSD games for Atari System V and AMIX
+ARCH=m68k
+CATEGORY=application
+VENDOR=NetBSD and Debian (bsdgames 2.17); SVR4 port github.com/slaapliedje/asv-games
+DESC=The classic BSD terminal games (adventure, atc, backgammon, battlestar, boggle, hack, monop, phantasia, robots, sail, snake, trek, worm, wump and more) as static AMIX programs. On Atari System V they need the service pack's amx module.

@@ -14,7 +14,7 @@ The README is the public description; this file is how to work here.
   the environment. `common/nhfix.h` and `common/rt.c`: what SVR4.0's headers and
   libc lack, plus wrappers for calls whose float return GCC reads from the wrong
   register.
-- One directory per game (`nethack/`, `city/`): build script, patch, pkginfo,
+- One directory per game (`nethack/`, `city/`, `bsdgames/`): build script, patch, pkginfo,
   README that is installed in `/opt/NAME/doc`.
 - `upstream/`, `build/`, `dist/` are git-ignored. **Never commit upstream source**:
   the repo holds only patches, glue and scripts.

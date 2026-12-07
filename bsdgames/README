@@ -1,0 +1,39 @@
+The BSD games for Atari System V and AMIX
+=========================================
+
+The classic BSD terminal games, from Debian's bsdgames 2.17-35 (NetBSD's
+games, kept running on Linux by Joey Hess and Debian), cross-built as
+static AMIX programs. On Atari System V (the TT030) they run through the
+amx module of the service pack, github.com/slaapliedje/atari-sysv-sp1.
+
+Install:   pkgadd -d bsdgames-2.17-35.pkg
+Programs:  /opt/bsdgames/bin, linked into /usr/bin (except random, which
+           ASV has already: run /opt/bsdgames/bin/random)
+Manuals:   /opt/bsdgames/man/man6 (man -M /opt/bsdgames/man robots)
+Scores:    /var/opt/bsdgames
+
+The games: adventure, arithmetic, atc, backgammon and teachgammon,
+battlestar, bcd, boggle, caesar and rot13, canfield and cfscores,
+cribbage, go-fish, gomoku, hack, hangman, mille, monop,
+morse, number, phantasia, pig, pom, ppt, primes, quiz, rain, random,
+robots, sail, snake and snscore, tetris-bsd, trek, wargames, worm, worms,
+wtf, wump.
+
+Not included: dab (C++), hunt (network daemon), banner, factor, fortune
+and dm (left out as Debian leaves them out).
+
+What was changed
+----------------
+- hack reads its data from /opt/bsdgames/share/hack; wargames starts the
+  games from /opt/bsdgames/bin and prompts with SVR4's echo.
+- What SVR4.0's libc lacks is supplied beside the games (bsdrt.c): err(3),
+  flock (as fcntl locks), nanosleep and usleep (as poll), random,
+  setregid, strcasecmp, and BSD headers (sys/cdefs.h, paths.h, termcap.h,
+  sys/endian.h). Curses is AMIX's own.
+- countmail is left out: it needs from(1) and $(( )), which SVR4.0's sh lacks.
+- Score files are made by the games as needed; /var/opt/bsdgames is
+  writable by everyone (sticky). phantasia makes its data files there at
+  its first run.
+
+Source: github.com/slaapliedje/asv-games (bsdgames/). Licence: BSD; see
+/opt/bsdgames/doc/COPYING.

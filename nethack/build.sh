@@ -22,7 +22,7 @@ fi
 CF="-m68030 -m68881 ${OPT:--O1} -fomit-frame-pointer -std=gnu99 -include $C/nhfix.h \
  -I$C/include -I$src/include -I$src/nhlua/lua/src -I$src/sys/unix -I$src/win/share \
  -DAMIX_ASV -DDLB -DHACKDIR=\\\"$HACKDIR\\\" -DVAR_PLAYGROUND=\\\"$VARDIR\\\" $WDEF -DSYSCF -DSYSCF_FILE=\\\"$HACKDIR/sysconf\\\" \
- -DNOMAIL -DDUMPLOG -DCONFIG_ERROR_SECURE=FALSE -DCROSSCOMPILE -DCROSSCOMPILE_TARGET \
+ -DNOMAIL -DDUMPLOG -DNHL_PRECOMPILED -DCONFIG_ERROR_SECURE=FALSE -DCROSSCOMPILE -DCROSSCOMPILE_TARGET \
  -Wno-incompatible-pointer-types -Wno-implicit-int"
 {
 	echo "CC=$NHCC"; echo "CF=$CF"; echo "O=$obj"

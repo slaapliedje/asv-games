@@ -1,3 +1,167 @@
+diff --git a/src/display.c b/src/display.c
+index 513445b..fcd902f 100644
+--- a/src/display.c
++++ b/src/display.c
+@@ -2802,6 +2802,34 @@ reset_glyphmap(enum glyphmap_change_triggers trigger)
+         }
+     }
+ 
++    {
++        /* A level change rebuilds the map from the same inputs as last
++           time unless one of these differs (symbol sets and options
++           changes come here with their own triggers and always rebuild);
++           the loop below is MAX_GLYPH (~10000) entries, slow on a 68030. */
++        static struct {
++            boolean valid, has_rogue_color, use_color;
++            int graphics, accessibility;
++            long perlevel;
++        } last;
++
++        if (trigger == gm_levelchange && last.valid
++            && last.perlevel == gg.glyphmap_perlevel_flags
++            && last.graphics == gc.currentgraphics
++            && last.has_rogue_color == has_rogue_color
++            && last.use_color == iflags.use_color
++            && last.accessibility == sysopt.accessibility) {
++            gg.glyph_reset_timestamp = svm.moves;
++            return;
++        }
++        last.valid = TRUE;
++        last.perlevel = gg.glyphmap_perlevel_flags;
++        last.graphics = gc.currentgraphics;
++        last.has_rogue_color = has_rogue_color;
++        last.use_color = iflags.use_color;
++        last.accessibility = sysopt.accessibility;
++    }
++
+     for (glyph = 0; glyph < MAX_GLYPH; ++glyph) {
+         glyph_map *gmap = &glyphmap[glyph];
+ 
+diff --git a/src/nhlua.c b/src/nhlua.c
+index edc9ca4..5053066 100644
+--- a/src/nhlua.c
++++ b/src/nhlua.c
+@@ -2209,6 +2209,20 @@ nhl_loadlua(lua_State *L, const char *fname)
+     buf[0] = '\0';
+     bufin = bufout = buf;
+ 
++#ifdef NHL_PRECOMPILED
++    /* A script precompiled with luac (Lua's own LUA_SIGNATURE first) is
++       loaded as it is: no line processing, and Lua's parser never runs,
++       which is most of the cost of making a level on a slow machine. */
++    if (buflen > 4 && dlb_fread(buf, 1, (int) buflen, fh) == buflen
++        && !memcmp(buf, LUA_SIGNATURE, sizeof LUA_SIGNATURE - 1)) {
++        (void) dlb_fclose(fh);
++        llret = luaL_loadbufferx(L, buf, (size_t) buflen, altfname, "b");
++        goto loaded;
++    }
++    dlb_fseek(fh, 0L, SEEK_SET);
++    buf[0] = '\0';
++#endif
++
+     ct = 0L;
+     while (buflen > 0 || ct) {
+         /*
+@@ -2266,6 +2280,9 @@ nhl_loadlua(lua_State *L, const char *fname)
+     (void) dlb_fclose(fh);
+ 
+     llret = luaL_loadbuffer(L, buf, strlen(buf), altfname);
++#ifdef NHL_PRECOMPILED
++ loaded:
++#endif
+     if (llret != LUA_OK) {
+         impossible("luaL_loadbuffer: Error loading %s: %s", altfname,
+                    lua_tostring(L, -1));
+diff --git a/src/options.c b/src/options.c
+index e1b5803..b502e72 100644
+--- a/src/options.c
++++ b/src/options.c
+@@ -6719,36 +6719,52 @@ bad_negation(const char *optname, boolean with_parameter)
+ /* go through all of the options and set the minmatch value
+    based on what is needed for uniqueness of each individual
+    option. Set a minimum of 3 characters. */
++/* qsort callback for determine_ambiguities(): option names compared
++   the way the matching loop below compares them (lowc, stop at '\0') */
++staticfn int QSORTCALLBACK
++optname_order(const genericptr vptr1, const genericptr vptr2)
++{
++    const char *p1 = allopt[*(const int *) vptr1].name,
++               *p2 = allopt[*(const int *) vptr2].name;
++
++    for (; *p1 && lowc(*p1) == lowc(*p2); ++p1, ++p2)
++        continue;
++    return (int) (uchar) lowc(*p1) - (int) (uchar) lowc(*p2);
++}
++
+ staticfn void
+ determine_ambiguities(void)
+ {
+-    int i, j, len, tmpneeded, needed[SIZE(allopt)];
++    int i, j, k, len, tmpneeded, needed[SIZE(allopt)], order[SIZE(allopt)];
++    const int n = SIZE(allopt) - 1;
+     const char *p1, *p2;
+ 
+-    for (i = 0; i < SIZE(allopt) - 1; ++i) {
++    for (i = 0; i < n; ++i) {
+         needed[i] = 0;
+-    }
+-
+-    for (i = 0; i < SIZE(allopt) - 1; ++i) {
+-        for (j = 0; j < SIZE(allopt) - 1; ++j) {
+-            if (j == i)
+-                continue;
+-
+-            p1 = allopt[i].name; /* back to the start */
+-            p2 = allopt[j].name;
+-            tmpneeded = 1;
+-            while (*p1 && *p2 && lowc(*p1) == lowc(*p2)) {
+-                ++tmpneeded;
+-                ++p1;
+-                ++p2;
+-            }
+-            if (tmpneeded > needed[i])
+-                needed[i] = tmpneeded;
+-            if (tmpneeded > needed[j])
+-                needed[j] = tmpneeded;
+-        }
+-    }
+-    for (i = 0; i < SIZE(allopt) - 1; ++i) {
++        order[i] = i;
++    }
++    /* The longest common prefix an option shares with any other option
++       is the one it shares with a neighbour once the names are sorted,
++       so comparing neighbours gives the same minmatch values as
++       comparing every pair (n*n string compares are slow on a 68030). */
++    qsort((genericptr_t) order, n, sizeof order[0], optname_order);
++    for (k = 0; k + 1 < n; ++k) {
++        i = order[k];
++        j = order[k + 1];
++        p1 = allopt[i].name;
++        p2 = allopt[j].name;
++        tmpneeded = 1;
++        while (*p1 && *p2 && lowc(*p1) == lowc(*p2)) {
++            ++tmpneeded;
++            ++p1;
++            ++p2;
++        }
++        if (tmpneeded > needed[i])
++            needed[i] = tmpneeded;
++        if (tmpneeded > needed[j])
++            needed[j] = tmpneeded;
++    }
++    for (i = 0; i < n; ++i) {
+         len = Strlen(allopt[i].name);
+         allopt[i].minmatch = (needed[i] < 3) ? 3
+                                 : (needed[i] <= len) ? needed[i] : len;
+@@ -7172,7 +7188,7 @@ initoptions_init(void)
+ 
+     /* make any symbol parsing quicker, but only if
+      * gd.disable_glyphname_hash_indices_prefill is not set to TRUE */
+-#ifndef MAC68K
++#if !defined(MAC68K) && !defined(AMIX_ASV)
+     /* Skip on classic Mac OS — the prefill iterates thousands of glyphs
+        (Sprintf + hash insertions), taking ~2 minutes on a 68030.  Lazy
+        lookup on first use is cheaper; the cache is only needed for glyph
 diff --git a/win/X11/winlabel.c b/win/X11/winlabel.c
 index ac1255e..67365cf 100644
 --- a/win/X11/winlabel.c
