@@ -1,0 +1,3 @@
+# the Games drawer of the service pack's panel (ttpanel): Label : icon : command
+= Games : joystick
+NetHack : game : nethack -x

@@ -25,6 +25,12 @@ Copy a `.pkg` from the releases to the machine and, as root:
     pkgadd -d vtcity-VERSION.pkg VTCITY
     pkgadd -d bsdgames-VERSION.pkg BSDGAMES
 
+Each package also puts its games in the Games drawer of the service
+pack's panel (ttpanel): a file in `/etc/X11/ttpanel.d`, from
+`common/panel/`, with `Label : icon : command` lines. `pkgrm` takes it
+out again. The service pack's patcher installs all of them with its
+`games` option.
+
 Each installs under `/opt/NAME` with a link in `/usr/bin`, and a README in
 `/opt/NAME/doc`.  `pkgrm NETHACK` (and so on) removes one; NetHack's
 scores and saved games in `/var/opt/nethack` stay.

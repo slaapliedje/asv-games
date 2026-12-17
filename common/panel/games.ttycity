@@ -1,0 +1,2 @@
+= Games : joystick
+TTY City : game : TERM=xterm-color xterm -T TTYCity -geometry 100x36 -e ttycity

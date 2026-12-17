@@ -1,0 +1,10 @@
+= Games : joystick
+Tetris : game : xterm -T Tetris -e tetris-bsd
+Robots : game : xterm -T Robots -e robots
+Snake : game : xterm -T Snake -e snake
+Worm : game : xterm -T Worm -e worm
+Hangman : game : xterm -T Hangman -e hangman
+Adventure : game : xterm -T Adventure -e adventure
+Star Trek : game : xterm -T Trek -e trek
+Backgammon : game : xterm -T Backgammon -e backgammon
+Hack : game : xterm -T Hack -e hack

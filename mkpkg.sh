@@ -35,6 +35,7 @@ nethack)
 	    /opt/nethack/doc/README=nethack/README:0644 \
 	    /opt/nethack/doc/Guidebook.txt=$U/nethack/doc/Guidebook.txt:0644 \
 	    /opt/nethack/doc/license=$D/license:0644 \
+	    /etc/X11/ttpanel.d/=:0755 /etc/X11/ttpanel.d/games.nethack=common/panel/games.nethack:0644 \
 	    /var/opt/nethack/=:1777 /var/opt/nethack/save/=:1777
 	;;
 ttycity|vtcity)
@@ -50,6 +51,7 @@ ttycity|vtcity)
 	    /opt/$p/bin/$p=city/$p.sh:0755 /usr/bin/$p=@/opt/$p/bin/$p \
 	    /opt/$p/lib/$p=$B/$p:0755 \
 	    /opt/$p/doc/README=city/README.$p:0644 /opt/$p/doc/LICENSE=$U/$p/LICENSE:0644 \
+	    /etc/X11/ttpanel.d/=:0755 /etc/X11/ttpanel.d/games.$p=common/panel/games.$p:0644 \
 	    "${args[@]}"
 	;;
 bsdgames)
@@ -81,6 +83,7 @@ bsdgames)
 	for f in $H/man/man6/*.6; do case $f in */dab.6) continue;; esac; args+=("$O/man/man6/$(basename "$f")=$(readlink -f "$f"):0644"); done
 	args+=("$O/doc/trek.me=$H/doc/trek.me:0644" "$O/doc/README=bsdgames/README:0644" "$O/doc/COPYING=$U/bsdgames/COPYING:0644")
 	python3 tools/asvpkg.py dist/bsdgames-$v.pkg $B/pkginfo.bsdgames "${args[@]}" \
+	    /etc/X11/ttpanel.d/=:0755 /etc/X11/ttpanel.d/games.bsdgames=common/panel/games.bsdgames:0644 \
 	    /var/opt/bsdgames/=:1777 /var/opt/bsdgames/hack/=:1777 /var/opt/bsdgames/phantasia/=:1777
 	;;
 *) echo "unknown: $p" >&2; exit 1;;

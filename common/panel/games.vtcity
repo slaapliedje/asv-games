@@ -1,0 +1,2 @@
+= Games : joystick
+VT City : game : xterm -T VTCity -geometry 100x36 -e vtcity
