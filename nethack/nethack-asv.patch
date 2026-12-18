@@ -1,3 +1,18 @@
+diff --git a/include/tileset.h b/include/tileset.h
+index 4d07be7..2fc6be2 100644
+--- a/include/tileset.h
++++ b/include/tileset.h
+@@ -43,6 +43,10 @@ struct TileSetImage {
+ 
+ boolean read_tile_image(struct TileSetImage *image,
+             const char *filename, boolean true_color);
++/* set before read_tile_image() by an interface that uses only the indexes
++   and palette of a paletted image: its pixels[] (four bytes a pixel, and
++   the time to fill them) are then left out */
++extern boolean tileset_palette_only;
+ void free_tile_image(struct TileSetImage *image);
+ 
+ /* For resizing tiles */
 diff --git a/src/display.c b/src/display.c
 index 513445b..fcd902f 100644
 --- a/src/display.c
@@ -162,6 +177,23 @@ index e1b5803..b502e72 100644
      /* Skip on classic Mac OS — the prefill iterates thousands of glyphs
         (Sprintf + hash insertions), taking ~2 minutes on a 68030.  Lazy
         lookup on first use is cheaper; the cache is only needed for glyph
+diff --git a/win/X11/winX.c b/win/X11/winX.c
+index 20e73b8..ac89033 100644
+--- a/win/X11/winX.c
++++ b/win/X11/winX.c
+@@ -410,6 +410,12 @@ init_menu_nhcolors(struct xwindow *wp)
+             rc = XAllocNamedColor(dpy, screen_colormap, tmpbuf,
+                                   &wp->nh_colors[color],
+                                   &wp->nh_colors[color]);
++            /* a full 8-bit colormap (the tiles take most of one): the
++               nearest colour already in it will do */
++            if (rc == 0
++                && nhApproxColor(XtScreen(wp->w), screen_colormap, tmpbuf,
++                                 &wp->nh_colors[color]))
++                rc = 1;
+             if (rc == 0) {
+                 impossible("XAllocNamedColor failed for color %i (%s)",
+                            color, clr_name);
 diff --git a/win/X11/winlabel.c b/win/X11/winlabel.c
 index ac1255e..67365cf 100644
 --- a/win/X11/winlabel.c
@@ -184,10 +216,162 @@ index ac1255e..67365cf 100644
  }
  
 diff --git a/win/X11/winmap.c b/win/X11/winmap.c
-index f325029..ce1e386 100644
+index f325029..e3a4d8c 100644
 --- a/win/X11/winmap.c
 +++ b/win/X11/winmap.c
-@@ -1421,6 +1421,7 @@ set_button_values(Widget w, int x, int y, unsigned int button)
+@@ -257,6 +257,58 @@ struct tile_annotation {
+ static struct tile_annotation pet_annotation;
+ static struct tile_annotation pile_annotation;
+ 
++/*
++ * Two things that make the map cheap on a slow X server (a TT's takes a
++ * millisecond for each tile it copies, and the connection to it carries
++ * some tens of kilobytes a second):
++ *
++ * - a tile goes to the server's pixmap the first time it is drawn, not all
++ *   of the tile set at the start (a game shows a few hundred of its
++ *   thousands of tiles);
++ * - a tile that is one colour all over (unexplored stone is, and that is
++ *   most of a level) is not sent or copied at all: map_update() paints a
++ *   run of them as one filled rectangle.
++ *
++ * tile_state[tile]: TILE_SEEN once looked at, TILE_FLAT if one colour (it
++ * is then tile_flat_pixel[tile]), TILE_SENT once in tile_pixmap.
++ */
++#define TILE_SEEN 1
++#define TILE_FLAT 2
++#define TILE_SENT 4
++static unsigned char *tile_state;
++static unsigned long *tile_flat_pixel;
++
++static boolean
++tile_is_flat(int t)
++{
++    int x, y, x0, y0;
++    unsigned long px;
++
++    if (!tile_state || !tile_image || t < 0 || t >= tile_count)
++        return FALSE;
++    if (!(tile_state[t] & TILE_SEEN)) {
++        tile_state[t] |= TILE_SEEN;
++        x0 = (t % TILES_PER_ROW) * tile_width;
++        y0 = (t / TILES_PER_ROW) * tile_height;
++        if (x0 + tile_width <= tile_image->width
++            && y0 + tile_height <= tile_image->height) {
++            px = XGetPixel(tile_image, x0, y0);
++            for (y = 0; y < tile_height; y++) {
++                for (x = 0; x < tile_width; x++)
++                    if (XGetPixel(tile_image, x0 + x, y0 + y) != px)
++                        break;
++                if (x < tile_width)
++                    break;
++            }
++            if (y == tile_height) {
++                tile_state[t] |= TILE_FLAT;
++                tile_flat_pixel[t] = px;
++            }
++        }
++    }
++    return (tile_state[t] & TILE_FLAT) != 0;
++}
++
+ static void
+ init_annotation(
+     struct tile_annotation *annotation,
+@@ -293,8 +345,8 @@ post_process_tiles(void)
+     Display *dpy = XtDisplay(toplevel);
+     unsigned int width, height;
+ 
+-    if (tile_image == 0)
+-        return; /* no tiles */
++    if (tile_image == 0 || tile_pixmap != None)
++        return; /* no tiles, or done already */
+ 
+     height = tile_image->height;
+     width = tile_image->width;
+@@ -302,17 +354,12 @@ post_process_tiles(void)
+     tile_pixmap = XCreatePixmap(dpy, XtWindow(toplevel), width, height,
+                                 DefaultDepth(dpy, DefaultScreen(dpy)));
+ 
+-    XPutImage(dpy, tile_pixmap, DefaultGC(dpy, DefaultScreen(dpy)),
+-              tile_image, 0, 0, 0, 0, /* src, dest top left */
+-              width, height);
+-
+-#ifdef MONITOR_HEAP
+-    /* if we let XDestroyImage() handle it, our tracking will be off */
+-    if (tile_image->data)
+-        free((genericptr_t) tile_image->data), tile_image->data = 0;
+-#endif
+-    XDestroyImage(tile_image); /* data bytes free'd also */
+-    tile_image = 0;
++    /* tile_image stays: map_update() sends each tile from it when first
++       drawn */
++    tile_state = (unsigned char *) alloc((unsigned) tile_count);
++    (void) memset((genericptr_t) tile_state, 0, (size_t) tile_count);
++    tile_flat_pixel = (unsigned long *) alloc((unsigned) tile_count
++                                              * sizeof (unsigned long));
+ 
+     init_annotation(&pet_annotation, appResources.pet_mark_bitmap,
+                     appResources.pet_mark_color);
+@@ -425,7 +472,10 @@ read_any_tiles(const char *tile_file)
+ 
+     /* Read the image */
+     struct TileSetImage image;
+-    boolean result = read_tile_image(&image, tile_file, ddepth >= 15);
++    boolean result;
++
++    tileset_palette_only = (ddepth < 15);
++    result = read_tile_image(&image, tile_file, ddepth >= 15);
+     if (!result) {
+         /* Format not recognized */
+         return FALSE;
+@@ -517,6 +567,22 @@ read_any_tiles(const char *tile_file)
+     /* Convert the pixels */
+     unsigned char *tb = image.indexes;
+     struct Pixel *cp = image.pixels;
++    if (tb != NULL && tile_image->bits_per_pixel == 8
++        && !appResources.double_tile_size) {
++        /* a palette tile set on an 8-bit screen: a pixel is a byte, and
++           storing them is far quicker than XPutPixel() for each one */
++        unsigned char lut[256];
++
++        for (unsigned i = 0; i < 256; i++)
++            lut[i] = (unsigned char) colors[i].pixel;
++        for (unsigned y = 0; y < image.height; y++) {
++            unsigned char *row = (unsigned char *) tile_image->data
++                                 + y * tile_image->bytes_per_line;
++
++            for (unsigned x = 0; x < image.width; x++)
++                row[x] = lut[*tb++];
++        }
++    } else
+     for (unsigned y = 0; y < image.height; y++) {
+         for (unsigned x = 0; x < image.width; x++) {
+             unsigned long pixel;
+@@ -1346,6 +1412,22 @@ map_input(Widget w, XEvent *event, String *params, Cardinal *num_params)
+         key = (XKeyEvent *) event;
+         if (in_nparams > 0 && (nbytes = strlen(params[0])) < MAX_KEY_STRING) {
+             Strcpy(keystring, params[0]);
++#ifdef AMIX_ASV
++            /* input(Left) and so on, from the arrow keys: one step that
++               way, in whichever key set the player has chosen */
++            {
++                static const char *const arrow[] = { "Left", "Right", "Up",
++                                                     "Down" };
++                int a;
++
++                for (a = 0; a < 4; a++)
++                    if (!strcmp(keystring, arrow[a])) {
++                        keystring[0] = (iflags.num_pad ? "4682" : "hlkj")[a];
++                        keystring[1] = '\0';
++                        nbytes = 1;
++                    }
++            }
++#endif
+         } else {
+             /*
+              * Assume that mod1 is really the meta key.
+@@ -1421,6 +1503,7 @@ set_button_values(Widget w, int x, int y, unsigned int button)
      click_button = (button == Button1) ? CLICK_1 : CLICK_2;
  }
  
@@ -195,7 +379,7 @@ index f325029..ce1e386 100644
  /* This ensures that the cursor is visible when we first see the map */
  static void
  report_callback(Widget w, XtPointer client_data,
-@@ -1435,6 +1436,7 @@ report_callback(Widget w, XtPointer client_data,
+@@ -1435,6 +1518,7 @@ report_callback(Widget w, XtPointer client_data,
          }
      }
  }
@@ -203,7 +387,86 @@ index f325029..ce1e386 100644
  
  /*
   * Map window expose callback.
-@@ -2006,7 +2008,9 @@ create_map_window(
+@@ -1548,6 +1632,12 @@ map_update(struct xwindow *wp, int start_row, int stop_row, int start_col, int s
+         int cur_col;
+         Display *dpy = XtDisplay(wp->w);
+         Screen *screen = DefaultScreenOfDisplay(dpy);
++/* a square with nothing drawn over its tile */
++#define FLAT_SQUARE(r, c) \
++    (!((tile_map->glyphs[r][c].glyphflags & MG_PET) != 0             \
++       && iflags.hilite_pet)                                          \
++     && (tile_map->glyphs[r][c].glyphflags & MG_OBJPILE) == 0         \
++     && COLORVAL(tile_map->glyphs[r][c].framecolor) == NO_COLOR)
+ 
+         for (row = start_row; row <= stop_row; row++) {
+             for (cur_col = start_col; cur_col <= stop_col; cur_col++) {
+@@ -1567,8 +1657,40 @@ map_update(struct xwindow *wp, int start_row, int stop_row, int start_col, int s
+                 if ((gflags & MG_FEMALE) != 0)
+                     tile++; /* advance to the female tile variation */
+ #endif
++                if (tile_is_flat(tile) && FLAT_SQUARE(row, cur_col)) {
++                    /* a run of one-colour squares: one rectangle */
++                    int n = 1;
++
++                    while (cur_col + n <= stop_col
++                           && tile_is_flat(tile_map->glyphs[row][cur_col + n]
++                                           .tileidx)
++                           && tile_flat_pixel[tile_map->glyphs[row]
++                                              [cur_col + n].tileidx]
++                              == tile_flat_pixel[tile]
++                           && FLAT_SQUARE(row, cur_col + n))
++                        n++;
++                    XSetForeground(dpy, tile_map->black_gc,
++                                   tile_flat_pixel[tile]);
++                    XFillRectangle(dpy, XtWindow(wp->w), tile_map->black_gc,
++                                   dest_x, dest_y,
++                                   (n - 1) * tile_map->square_width
++                                   + tile_width, tile_height);
++                    XSetForeground(dpy, tile_map->black_gc,
++                                   BlackPixelOfScreen(screen));
++                    cur_col += n - 1;
++                    continue;
++                }
+                 src_x = (tile % TILES_PER_ROW) * tile_width;
+                 src_y = (tile / TILES_PER_ROW) * tile_height;
++                if (tile_state && tile_image && tile >= 0
++                    && tile < tile_count
++                    && !(tile_state[tile] & TILE_SENT)) {
++                    XPutImage(dpy, tile_pixmap,
++                              DefaultGC(dpy, DefaultScreen(dpy)), tile_image,
++                              src_x, src_y, src_x, src_y,
++                              tile_width, tile_height);
++                    tile_state[tile] |= TILE_SENT;
++                }
+                 XCopyArea(dpy, tile_pixmap, XtWindow(wp->w),
+                           tile_map->black_gc, /* no grapics_expose */
+                           src_x, src_y, tile_width, tile_height,
+@@ -1918,6 +2040,16 @@ init_text(struct xwindow *wp)
+     get_text_gc(wp, X11_get_map_font(wp));
+ }
+ 
++#ifdef AMIX_ASV
++/* the arrow keys move the hero (the map scrolls with it) */
++static char map_translations[] = "#override\n\
++ <Key>Left: input(Left)\n\
++ <Key>Right: input(Right)\n\
++ <Key>Up: input(Up)\n\
++ <Key>Down: input(Down)\n\
++ <Key>: input() \
++";
++#else
+ static char map_translations[] = "#override\n\
+  <Key>Left: scroll(4)\n\
+  <Key>Right: scroll(6)\n\
+@@ -1925,6 +2057,7 @@ static char map_translations[] = "#override\n\
+  <Key>Down: scroll(2)\n\
+  <Key>: input() \
+ ";
++#endif
+ 
+ /*
+  * The map window creation routine.
+@@ -2006,7 +2139,9 @@ create_map_window(
          num_args);         /* number of values to set */
  
      XtAddCallback(map, XtNexposeCallback, map_exposed, (XtPointer) 0);
@@ -213,7 +476,7 @@ index f325029..ce1e386 100644
  
      map_info = wp->map_information =
          (struct map_info_t *) alloc(sizeof (struct map_info_t));
-@@ -2134,7 +2138,11 @@ destroy_map_window(struct xwindow *wp)
+@@ -2134,7 +2269,11 @@ destroy_map_window(struct xwindow *wp)
  
          /* Free the font structure if we allocated one */
  #if defined(ENHANCED_SYMBOLS) && !defined(USE_XFT)
@@ -266,3 +529,64 @@ index 1e0da44..50cb399 100644
      F_STR, F_DEX, F_CON, F_INT, F_WIS, F_CHA,
      F_DUMMY, F_TERRAIN, F_DUMMY,
      -1
+diff --git a/win/share/bmptiles.c b/win/share/bmptiles.c
+index 90183d9..00e8917 100644
+--- a/win/share/bmptiles.c
++++ b/win/share/bmptiles.c
+@@ -117,7 +117,8 @@ read_bmp_tiles(const char *filename, struct TileSetImage *image)
+     if (num_pixels / image->width != image->height) goto error; /* overflow */
+     size = num_pixels * sizeof(image->pixels[0]);
+     if (size / sizeof(image->pixels[0]) != num_pixels) goto error; /* overflow */
+-    image->pixels = (struct Pixel *) alloc(size);
++    if (!(tileset_palette_only && header2.BitsPerPixel <= 8))
++        image->pixels = (struct Pixel *) alloc(size);
+     if (header2.BitsPerPixel <= 8) {
+         image->indexes = (unsigned char *) alloc(num_pixels);
+     }
+@@ -249,8 +250,10 @@ read_bmp_tiles(const char *filename, struct TileSetImage *image)
+             }
+         }
+         for (y = y_start; y != y_end; y += y_inc) {
+-            struct Pixel *row = image->pixels + y * image->width;
+-            unsigned char *ind = image->indexes + y * image->width;
++            struct Pixel *row = image->pixels
++                                ? image->pixels + y * image->width : NULL;
++            unsigned char *ind = image->indexes
++                                 ? image->indexes + y * image->width : NULL;
+             size = fread(row_bytes, 1, bytes_per_row, fp);
+             if (size < bytes_per_row) goto error;
+             switch (header2.BitsPerPixel) {
+@@ -271,9 +274,7 @@ read_bmp_tiles(const char *filename, struct TileSetImage *image)
+                 }
+                 break;
+             case 8:
+-                for (x = 0; x < image->width; ++x) {
+-                    ind[x] = row_bytes[x];
+-                }
++                memcpy(ind, row_bytes, image->width);
+                 break;
+             case 16:
+                 for (x = 0; x < image->width; ++x) {
+@@ -301,7 +302,7 @@ read_bmp_tiles(const char *filename, struct TileSetImage *image)
+         row_bytes = NULL;
+     }
+ 
+-    if (image->indexes != NULL) {
++    if (image->indexes != NULL && image->pixels != NULL) {
+         size_t i;
+         for (i = 0; i < num_pixels; ++i) {
+             image->pixels[i] = image->palette[image->indexes[i]];
+diff --git a/win/share/tileset.c b/win/share/tileset.c
+index 321bb82..1105fba 100644
+--- a/win/share/tileset.c
++++ b/win/share/tileset.c
+@@ -16,6 +16,9 @@
+ #endif
+ 
+ static void get_tile_map(const char *);
++
++boolean tileset_palette_only = FALSE; /* see tileset.h */
++
+ #ifdef USE_TILE_SPLITTING
+ static unsigned gcd(unsigned, unsigned);
+ static void split_tiles(const struct TileSetImage *);

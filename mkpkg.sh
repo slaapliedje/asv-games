@@ -17,6 +17,9 @@ nethack)
 	v=5.0.1wip.$(git -C $U/nethack rev-parse --short=7 HEAD)
 	info nethack/pkginfo "$v" $B/pkginfo.nethack
 	sed -e 's/^WIZARDS=.*/WIZARDS=root/' -e '/^GDBPATH=/d' -e '/^GREPPATH=/d' -e '/^PANICTRACE_/d' $U/nethack/sys/unix/sysconf > $B/sysconf
+	# the numeric keypad (and, in X, the arrow keys) moves; ~/.nethackrc can
+	# say OPTIONS=!number_pad for the vi keys
+	echo 'OPTIONS=number_pad:1' >> $B/sysconf
 	# the X11 port reads its tiles from the BMP (the hints build x11tiles, an
 	# XPM); the tombstone's Times font is not on every X server; "Dark cyan"
 	# is not in X11R4's rgb.txt, which ASV's X servers read
